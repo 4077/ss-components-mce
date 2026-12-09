@@ -2,16 +2,27 @@
 
 class Main extends \Controller
 {
-    private $cat;
-
     private $pivot;
+
+    private $pivotXPack;
+
+    private $pivotData;
 
     public function __create()
     {
-        $this->cat = $this->unpackModel('cat');
-        $this->pivot = $this->unpackModel('pivot');
+        if ($this->pivot = $this->unpackModel('pivot')) {
+            $this->instance_($this->pivot->id);
 
-        $this->instance_($this->pivot->id);
+            $this->pivotXPack = xpack_model($this->pivot);
+            $this->pivotData = _j($this->pivot->data);
+        } else {
+            $this->lock();
+        }
+    }
+
+    public function pivotData($path = false)
+    {
+        return ap($this->pivotData, $path);
     }
 
     public function reload()
@@ -25,26 +36,41 @@ class Main extends \Controller
 
         $ss = ss();
 
-        $cat = $this->cat;
-
         $pivot = $this->pivot;
-        $pivotXPack = xpack_model($pivot);
+        $pivotXPack = $this->pivotXPack;
 
         $globalEditable = $ss->globalEditable();
-        $catEditable = $ss->cats->isEditable($cat);
+        $catEditable = $ss->cats->isEditable($pivot->cat);
 
         $mce = \ss\components\mce\pivot($pivot)->getCurrent();
 
-        $editable = $globalEditable && $catEditable;
+        $editable = ($globalEditable && $catEditable) || $this->_user('id') == 26; // костыль для сеошника, убрать потом
+
+        $class = [];
+
+        if ($editable && !$mce->content) {
+            $class[] = 'empty_editable';
+        }
+
+        $class[] = $this->pivotData('class');
+
+        if ($parserCall = $this->pivotData('calls/parser')) {
+            $content = $this->_call($parserCall)->ra([
+                                                         'cat'     => $this->pivot->cat,
+                                                         'content' => $mce->content,
+                                                     ])->perform();
+        } else {
+            $content = $mce->content;
+        }
 
         $v->assign([
-                       'EMPTY_EDITABLE_CLASS' => $editable && !$mce->content ? 'empty_editable' : '',
-                       'CONTENT'              => $editable
+                       'CLASS'   => implode(' ', $class),
+                       'CONTENT' => $editable
                            ? $this->c('\std\ui\mce~:view|ss/components/mce/' . $pivot->id, [
                                'path'        => '>xhr:save|',
                                'data'        => [
                                    'pivot' => $pivotXPack,
-                                   'mce'   => xpack_model($mce)
+                                   'mce'   => xpack_model($mce),
                                ],
                                'content'     => $mce->content ?? '',
                                'height'      => 200,
@@ -52,16 +78,16 @@ class Main extends \Controller
                                'filemanager' => false,
                                'options'     => [
 
-                               ]
+                               ],
                            ])
-                           : $mce->content
+                           : $content,
                    ]);
 
         $this->css();
 
         $this->se('ss/components/mce/' . $pivot->id)->rebind(':reload', [
-            'cat'   => pack_model($this->cat),
-            'pivot' => pack_model($this->pivot)
+            'cat'   => pack_model($pivot->cat),
+            'pivot' => pack_model($pivot),
         ]);
 
         return $v;
